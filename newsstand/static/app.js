@@ -5,6 +5,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const safeUrl = u => /^https?:\/\//i.test(String(u || '')) ? String(u) : '#';
 const safeImg = u => /^\/img\/[\w.-]+$/.test(String(u || '')) ? u : null;
 let st = {sources: [], items: [], readTotal: 0, readCounts: {}, lastRun: null, running: false}, loaded = false, pendingDel = null, poll = null;
+const standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
 let extra = {}; // per „Weitere anzeigen“ nachgeladene ältere Beiträge je Quelle
 
 const api = async (path, method = 'GET', body) => {
@@ -129,7 +130,11 @@ document.addEventListener('click', async e => {
     render(); return;
   }
   if (t.dataset.opensrc) { $('srcBox').open = true; $('srcBox').scrollIntoView({behavior: 'smooth'}); return; }
-  if (t.dataset.open) { setSeen(t.dataset.open, true); return; }
+  if (t.dataset.open) {
+    // Als Dock-App (Safari „Zum Dock hinzufügen“) den Artikel möglichst im App-Fenster öffnen
+    if (standalone && t.href && t.href !== '#') { e.preventDefault(); window.open(t.href, '_blank'); }
+    setSeen(t.dataset.open, true); return;
+  }
   if (t.dataset.seen) { const row = t.closest('.tile'); row && row.classList.add('out'); setTimeout(() => setSeen(t.dataset.seen, true), 200); return; }
   if (t.dataset.unread) { setSeen(t.dataset.unread, false); return; }
   if (t.dataset.allseen) { await api('/api/items/seen-all', 'POST').catch(() => {}); load(); return; }
