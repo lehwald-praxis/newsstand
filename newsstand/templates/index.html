@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#16130f">
+<title>Newsstand</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<link rel="icon" href="{{ url_for('static', filename='icon.svg') }}" type="image/svg+xml">
+</head>
+<body>
+<header class="top"><div class="in">
+  <div><h1>News<span>stand</span></h1><div class="sub" id="last">Lade …</div></div>
+  <div class="right">
+    <div class="count" id="count"></div>
+    <button class="ghost" id="checkBtn" type="button">Jetzt prüfen</button>
+  </div>
+</div></header>
+<main><div class="in">
+  <div id="news"><div class="lab">Lade Beiträge …</div></div>
+  <details id="arch"><summary id="archSum">Gelesen</summary><div class="grid archgrid" id="archList"></div></details>
+  <details id="srcBox"><summary>Quellen verwalten</summary>
+    <div id="srcList"></div>
+    <form id="addForm">
+      <input id="fName" placeholder="Name (optional)" aria-label="Name" maxlength="80">
+      <input id="fUrl" type="url" required placeholder="https://… Seite mit der Beitragsliste" aria-label="Adresse">
+      <button class="prim" type="submit">Hinzufügen</button>
+    </form>
+    <div class="msg" id="formMsg" role="status"></div>
+    <p class="note">Geprüft wird automatisch alle paar Stunden und sofort nach dem Hinzufügen. Beim ersten Abruf einer Quelle erscheinen die neuesten Beiträge als neu, ältere landen direkt im Archiv.</p>
+  </details>
+  <p class="foot"><button class="link" id="logout" type="button">Abmelden</button></p>
+</div></main>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
