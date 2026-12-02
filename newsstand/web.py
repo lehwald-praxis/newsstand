@@ -128,21 +128,39 @@ def _item(r):
     }
 
 
+ARCHIVE_SHOWN = 20  # je Quelle: 5 kleine Kacheln, 5 Mini-Kacheln, 10 Zeilen
+ORDER = "COALESCE(published, substr(found_at,1,10)) DESC, id DESC"
+
+
 @app.route("/api/state")
 def state():
     c = con()
     sources = [dict(id=s["id"], name=s["name"], url=s["url"], lastChecked=s["last_checked"],
                     lastError=s["last_error"], addedAt=s["added_at"])
                for s in c.execute("SELECT * FROM sources ORDER BY name COLLATE NOCASE, url")]
-    unread = c.execute("SELECT * FROM items WHERE seen=0 ORDER BY COALESCE(published, substr(found_at,1,10)) DESC, id DESC")
-    read = c.execute("SELECT * FROM items WHERE seen=1 ORDER BY seen_at DESC, id DESC LIMIT 60")
+    unread = c.execute(f"SELECT * FROM items WHERE seen=0 ORDER BY {ORDER}")
+    read = c.execute(
+        f"SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY source_id ORDER BY {ORDER}) AS rn "
+        f"FROM items WHERE seen=1) WHERE rn <= ? ORDER BY source_id, rn", (ARCHIVE_SHOWN,))
+    counts = {r[0]: r[1] for r in c.execute("SELECT source_id, COUNT(*) FROM items WHERE seen=1 GROUP BY source_id")}
     return jsonify(
         sources=sources,
         items=[_item(r) for r in unread] + [_item(r) for r in read],
-        readTotal=c.execute("SELECT COUNT(*) FROM items WHERE seen=1").fetchone()[0],
+        readCounts=counts,
+        readTotal=sum(counts.values()),
         lastRun=db.get_meta(c, "last_run"),
         running=bool(db.get_meta(c, "running")) or bool(db.get_meta(c, "check_requested")),
     )
+
+
+@app.route("/api/archive")
+def archive():
+    """Ältere gelesene Beiträge einer Quelle, seitenweise (für „Weitere anzeigen“)."""
+    source = request.args.get("source", type=int)
+    offset = max(0, request.args.get("offset", default=ARCHIVE_SHOWN, type=int))
+    rows = con().execute(f"SELECT * FROM items WHERE seen=1 AND source_id=? ORDER BY {ORDER} LIMIT 50 OFFSET ?",
+                         (source, offset))
+    return jsonify(items=[_item(r) for r in rows])
 
 
 @app.route("/api/items/<int:item_id>/seen", methods=["POST"])

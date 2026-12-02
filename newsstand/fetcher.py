@@ -431,3 +431,19 @@ def check_all(con):
             con.commit()
     db.set_meta(con, "last_run", db.now())
     return total
+
+
+def prune_images(con, days=180):
+    """Bilder lange gelesener Beiträge löschen (im Archiv nur noch als Zeile). Der Beitrag selbst bleibt,
+    damit er nicht wieder als „neu“ auftaucht, solange er auf der Quellseite steht."""
+    rows = con.execute(
+        "SELECT id, image FROM items WHERE seen=1 AND image IS NOT NULL AND seen_at < datetime('now', ?)",
+        (f"-{days} days",)).fetchall()
+    for r in rows:
+        try:
+            os.remove(os.path.join(db.image_dir(), r["image"]))
+        except OSError:
+            pass
+        con.execute("UPDATE items SET image=NULL, image_tries=99 WHERE id=?", (r["id"],))
+    con.commit()
+    return len(rows)

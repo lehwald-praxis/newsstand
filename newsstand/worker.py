@@ -30,6 +30,7 @@ def main():
             if due(con):
                 db.set_meta(con, "running", db.now())
                 n = fetcher.check_all(con)
+                fetcher.prune_images(con)
                 log.info("Prüflauf fertig: %s neue Beiträge", n)
                 db.set_meta(con, "check_requested", "")
                 db.set_meta(con, "running", "")

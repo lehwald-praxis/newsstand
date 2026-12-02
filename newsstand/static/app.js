@@ -4,7 +4,8 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const safeUrl = u => /^https?:\/\//i.test(String(u || '')) ? String(u) : '#';
 const safeImg = u => /^\/img\/[\w.-]+$/.test(String(u || '')) ? u : null;
-let st = {sources: [], items: [], readTotal: 0, lastRun: null, running: false}, loaded = false, pendingDel = null, poll = null;
+let st = {sources: [], items: [], readTotal: 0, readCounts: {}, lastRun: null, running: false}, loaded = false, pendingDel = null, poll = null;
+let extra = {}; // per „Weitere anzeigen“ nachgeladene ältere Beiträge je Quelle
 
 const api = async (path, method = 'GET', body) => {
   const r = await fetch(path, {method, headers: {'X-Newsstand': '1', 'Content-Type': 'application/json'},
@@ -74,10 +75,20 @@ function render() {
   $('archSum').textContent = `Gelesen (${st.readTotal})`;
   const groups = {};
   read.forEach(i => (groups[i.sourceId] ??= []).push(i));
+  Object.entries(extra).forEach(([sid, list]) => { groups[sid] = (groups[sid] || []).concat(list); });
   $('archList').innerHTML = read.length
-    ? Object.entries(groups).sort((a, b) => srcName(+a[0]).localeCompare(srcName(+b[0]), 'de')).map(([sid, list]) =>
-        `<section class="agroup"><h3><span class="src-name">${esc(srcName(+sid) || 'Entfernte Quelle')}</span> <small>${list.length}</small></h3>
-        <div class="grid small">${list.map(i => tile(i, true)).join('')}</div></section>`).join('')
+    ? Object.entries(groups).sort((a, b) => srcName(+a[0]).localeCompare(srcName(+b[0]), 'de')).map(([sid, list]) => {
+        const total = (st.readCounts || {})[sid] || list.length, more = total - list.length;
+        const line = i => `<li><span class="ld">${esc(fmtDate(i.published || i.foundAt))}</span>
+          <a href="${esc(safeUrl(i.url))}" target="_blank" rel="noopener noreferrer">${esc(i.title)}</a>
+          <button class="link" data-unread="${esc(i.id)}" title="wieder als neu markieren">wieder neu</button></li>`;
+        return `<section class="agroup"><h3><span class="src-name">${esc(srcName(+sid) || 'Entfernte Quelle')}</span> <small>${total}</small></h3>
+          ${list.length ? `<div class="grid small">${list.slice(0, 5).map(i => tile(i, true)).join('')}</div>` : ''}
+          ${list.length > 5 ? `<div class="grid mini">${list.slice(5, 10).map(i => tile(i, true)).join('')}</div>` : ''}
+          ${list.length > 10 ? `<ul class="lines">${list.slice(10).map(line).join('')}</ul>` : ''}
+          ${more > 0 ? `<button class="link" data-more="${esc(sid)}">Weitere ${more} anzeigen</button>` : ''}
+        </section>`;
+      }).join('')
     : '<p class="note">Noch nichts gelesen.</p>';
   $('srcList').innerHTML = st.sources.length ? st.sources.map(s => `<div class="src"><div><strong>${esc(s.name || host(s.url))}</strong><div class="u">${esc(s.url)}</div>
     <div class="st ${s.lastError ? 'err' : ''}">${s.lastError ? 'Problem beim Abruf: ' + esc(s.lastError) : s.lastChecked ? 'abgerufen ' + esc(when(s.lastChecked)) : 'wartet auf ersten Abruf'}</div></div>
@@ -97,17 +108,26 @@ async function load() {
 }
 
 async function setSeen(id, seen) {
+  const fromExtra = Object.values(extra).flat().find(i => String(i.id) === String(id));
+  if (fromExtra && !seen) { await api(`/api/items/${encodeURIComponent(id)}/seen`, 'POST', {seen}).catch(() => {}); extra = {}; load(); return; }
   const it = st.items.find(i => String(i.id) === String(id));
   if (!it || it.seen === seen) return;
   it.seen = seen; it.seenAt = new Date().toISOString();
   if (seen) st.readTotal++; else st.readTotal--;
   render();
-  try { await api(`/api/items/${encodeURIComponent(id)}/seen`, 'POST', {seen}); } catch (e) { load(); }
+  try { await api(`/api/items/${encodeURIComponent(id)}/seen`, 'POST', {seen}); } catch (e) {}
+  load();
 }
 
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-seen],[data-unread],[data-allseen],[data-open],[data-del],[data-opensrc]');
+  const t = e.target.closest('[data-seen],[data-unread],[data-allseen],[data-open],[data-del],[data-opensrc],[data-more]');
   if (!t) return;
+  if (t.dataset.more) {
+    const sid = t.dataset.more, shown = st.items.filter(i => i.seen && String(i.sourceId) === sid).length + (extra[sid] || []).length;
+    t.disabled = true;
+    try { const r = await api(`/api/archive?source=${encodeURIComponent(sid)}&offset=${shown}`); extra[sid] = (extra[sid] || []).concat(r.items); } catch (err) {}
+    render(); return;
+  }
   if (t.dataset.opensrc) { $('srcBox').open = true; $('srcBox').scrollIntoView({behavior: 'smooth'}); return; }
   if (t.dataset.open) { setSeen(t.dataset.open, true); return; }
   if (t.dataset.seen) { const row = t.closest('.tile'); row && row.classList.add('out'); setTimeout(() => setSeen(t.dataset.seen, true), 200); return; }

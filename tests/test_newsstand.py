@@ -221,3 +221,34 @@ def test_bilder_werden_nachgeholt(fake_web, con):
     con.commit()
     fetcher.backfill_images(con, src["id"])
     assert con.execute("SELECT image FROM items").fetchone()[0] is not None
+
+
+def test_archiv_je_quelle_begrenzt_und_nachladbar(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
+    from newsstand import web
+    monkeypatch.setattr(web, "PASSWORD", "testpasswort123")
+    web._failed.clear()
+    c = db.connect()
+    c.execute("INSERT INTO sources(name,url,added_at) VALUES('A','https://a.de/',?)", (db.now(),))
+    for n in range(35):
+        c.execute("INSERT INTO items(source_id,url,title,published,found_at,seen,seen_at) VALUES(1,?,?,?,?,1,?)",
+                  (f"https://a.de/b{n}/", f"Beitrag {n}", f"2026-01-{n % 28 + 1:02d}", db.now(), db.now()))
+    c.commit()
+    cl = web.app.test_client()
+    cl.post("/login", data={"password": "testpasswort123"})
+    s = cl.get("/api/state").get_json()
+    assert len(s["items"]) == 20 and s["readCounts"]["1"] == 35
+    more = cl.get("/api/archive?source=1&offset=20").get_json()["items"]
+    assert len(more) == 15
+    assert not {i["id"] for i in more} & {i["id"] for i in s["items"]}
+
+
+def test_alte_bilder_werden_aufgeraeumt(con):
+    src = add_source(con)
+    open(os.path.join(db.image_dir(), "1.webp"), "wb").write(b"x")
+    con.execute("INSERT INTO items(id,source_id,url,title,found_at,seen,seen_at,image) VALUES(1,?,?,?,?,1,'2025-01-01T00:00:00+00:00','1.webp')",
+                (src["id"], "https://beispiel-blog.de/x/alt/", "Alt", db.now()))
+    con.commit()
+    assert fetcher.prune_images(con) == 1
+    assert con.execute("SELECT image FROM items").fetchone()[0] is None
+    assert not os.path.exists(os.path.join(db.image_dir(), "1.webp"))
