@@ -52,6 +52,10 @@ def connect(path=None):
     con.execute("PRAGMA journal_mode=WAL")
     con.execute("PRAGMA foreign_keys=ON")
     con.executescript(SCHEMA)
+    cols = {r["name"] for r in con.execute("PRAGMA table_info(items)")}
+    if "image_tries" not in cols:
+        con.execute("ALTER TABLE items ADD COLUMN image_tries INTEGER NOT NULL DEFAULT 0")
+        con.commit()
     return con
 
 

@@ -133,24 +133,42 @@ def _from_feed(data, base):
         title = _clean(e.get("title"))
         if not link or not title:
             continue
-        image = None
-        for m in e.get("media_content", []) + e.get("media_thumbnail", []):
-            if m.get("url"):
-                image = m["url"]
-                break
+        images = [m["url"] for m in e.get("media_content", []) + e.get("media_thumbnail", []) if m.get("url")]
         summary = BeautifulSoup(e.get("summary", ""), "html.parser").get_text(" ")
         out.append({
             "url": urljoin(base, link),
             "title": title,
             "published": _iso_date(e.get("published_parsed") or e.get("updated_parsed")),
             "excerpt": _clean(summary, 220),
-            "image": image,
+            "images": images,
         })
     return out
 
 
+NOISE = re.compile(r"(sidebar|widget|related|site-footer|menu|navigation|comments)", re.I)
+
+
+def _strip_noise(soup):
+    """Navigation, Kopf/Fuß, Seitenleisten und Widgets entfernen – dort stehen Links in andere Bereiche."""
+    for tag in soup.find_all(["nav", "header", "footer", "aside", "form", "script", "style"]):
+        tag.decompose()
+    for tag in list(soup.find_all(["div", "section", "ul"])):
+        if tag.parent is None or tag.find_parent("article"):  # schon entfernt / Teil eines Beitrags
+            continue
+        label = " ".join(tag.get("class") or []) + " " + (tag.get("id") or "")
+        if NOISE.search(label) and not tag.find("article"):
+            tag.decompose()
+    return soup
+
+
+def _url_date(url):
+    m = re.search(r"/(20\d{2})/(\d{2})/(\d{2})/", url)
+    return "-".join(m.groups()) if m else None
+
+
 def _from_html(html, base):
-    soup = BeautifulSoup(html, "html.parser")
+    soup = _strip_noise(BeautifulSoup(html, "html.parser"))
+    soup = soup.find("main") or soup
     base_path = urlparse(base).path.rstrip("/")
     seen, out = set(), []
 
@@ -176,9 +194,9 @@ def _from_html(html, base):
         out.append({
             "url": url,
             "title": _clean(title, 200),
-            "published": _iso_date(t.get("datetime") or t.get_text()) if t else None,
+            "published": (_iso_date(t.get("datetime") or t.get_text()) if t else None) or _url_date(url),
             "excerpt": "",
-            "image": None,
+            "images": [],
         })
         if len(out) >= MAX_ENTRIES:
             break
@@ -206,7 +224,9 @@ def discover(source_url):
     html = data.decode("utf-8", errors="replace")
     entries = _from_html(html, final)
 
-    # Ein Feed liefert meist sauberere Titel und Daten – wenn vorhanden und passend, bevorzugen.
+    # Zeigt die Seite selbst Beiträge, gilt genau diese Liste – ein Feed der ganzen Website
+    # würde sonst Beiträge aus anderen Bereichen einschleusen. Der Feed ergänzt dann nur
+    # Datum, Kurztext und Bild. Lässt die Seite nichts erkennen, gilt der Feed allein.
     candidates = find_feed_links(html, final)
     p = urlparse(final)
     candidates.append(urljoin(final, "feed/"))
@@ -216,21 +236,66 @@ def discover(source_url):
             _, _, fdata = get(feed_url, accept="application/rss+xml, application/atom+xml, application/xml")
         except FetchError:
             continue
-        feed_entries = [e for e in _from_feed(fdata, feed_url) if _same_site(e["url"], final)]
+        feed_entries = [dict(e, url=norm_url(e["url"])) for e in _from_feed(fdata, feed_url)
+                        if _same_site(e["url"], final)]
         if not feed_entries:
             continue
         if not entries:
             return feed_entries
-        html_urls = {e["url"] for e in entries}
-        if any(norm_url(e["url"]) in html_urls for e in feed_entries):
-            return [dict(e, url=norm_url(e["url"])) for e in feed_entries]
+        by_url = {e["url"]: e for e in feed_entries}
+        if not any(e["url"] in by_url for e in entries):
+            continue
+        for e in entries:
+            f = by_url.get(e["url"])
+            if f:
+                e["published"] = e.get("published") or f.get("published")
+                e["excerpt"] = e.get("excerpt") or f.get("excerpt")
+                e["images"] = e.get("images", []) + f.get("images", [])
+        break
     return entries
 
 
 # ---------------------------------------------------------------- Artikel anreichern
 
+SIZE_SUFFIX = re.compile(r"-\d{2,4}x\d{2,4}(?=\.\w{3,4}$)")
+NOT_PHOTO = re.compile(r"(gravatar|avatar|emoji|logo|icon|spinner|placeholder|pixel|\.svg)", re.I)
+
+
+def _image_candidates(soup, base, meta_img):
+    """Mögliche Artikelbilder, das wahrscheinlich größte zuerst."""
+    raw = []
+    if meta_img:
+        raw.append(meta_img)
+    body = soup.find("article") or soup.find("main") or soup
+    for img in body.find_all(["img", "source"]):
+        srcset = img.get("data-srcset") or img.get("srcset") or ""
+        if srcset:
+            # größte Variante aus srcset
+            parts = [x.strip().split(" ") for x in srcset.split(",") if x.strip()]
+            parts.sort(key=lambda x: int(re.sub(r"\D", "", x[1]) or 0) if len(x) > 1 else 0, reverse=True)
+            if parts:
+                raw.append(parts[0][0])
+        for attr in ("data-lazy-src", "data-src", "data-original", "src"):
+            v = img.get(attr)
+            if v and not v.startswith("data:"):
+                raw.append(v)
+                break
+    out = []
+    for u in raw:
+        u = urljoin(base, u.strip())
+        if NOT_PHOTO.search(u):
+            continue
+        # WordPress hängt verkleinerten Bildern "-300x100" an: das Original zuerst versuchen
+        full = SIZE_SUFFIX.sub("", urlparse(u).path)
+        if full != urlparse(u).path:
+            out.append(urlunparse(urlparse(u)._replace(path=full, query="")))
+        out.append(u)
+    return list(dict.fromkeys(out))[:6]
+
+
 def enrich(entry):
-    """Artikelseite lesen: Bild, Datum, Kurztext (Fehler werden ignoriert)."""
+    """Artikelseite lesen: Bilder, Datum, Kurztext (Fehler werden ignoriert)."""
+    entry.setdefault("images", [])
     try:
         final, _, data = get(entry["url"])
     except FetchError:
@@ -244,16 +309,10 @@ def enrich(entry):
                 return tag["content"].strip()
         return None
 
-    if not entry.get("image"):
-        img = meta("og:image", "og:image:url", "twitter:image")
-        if not img:
-            body = soup.find("article") or soup
-            first = body.find("img", src=True)
-            img = first["src"] if first else None
-        if img:
-            entry["image"] = urljoin(final, img)
+    found = _image_candidates(soup, final, meta("og:image", "og:image:url", "twitter:image"))
+    entry["images"] = list(dict.fromkeys(found + entry["images"]))
     if not entry.get("published"):
-        entry["published"] = _iso_date(meta("article:published_time", "og:updated_time", "date"))
+        entry["published"] = _iso_date(meta("article:published_time", "date")) or _url_date(entry["url"])
         if not entry["published"]:
             t = soup.find("time")
             if t:
@@ -263,30 +322,38 @@ def enrich(entry):
     return entry
 
 
-def save_image(url, item_id):
-    """Bild laden, auf 800×500 zuschneiden, als WebP speichern. Gibt Dateinamen oder None."""
-    try:
-        _, ctype, data = get(url, max_bytes=MAX_IMAGE, accept="image/*")
-        im = Image.open(io.BytesIO(data))
-        im.draft("RGB", (1600, 1000))
-        im = im.convert("RGB")
-    except Exception as e:  # kaputte oder fehlende Bilder sind kein Fehler der Quelle
-        log.info("Bild %s nicht übernommen: %s", url, e)
-        return None
-    w, h = im.size
-    if w < 200 or h < 120:
-        return None
-    target = 800 / 500
-    if w / h > target:
-        nw = int(h * target)
-        im = im.crop(((w - nw) // 2, 0, (w - nw) // 2 + nw, h))
-    else:
-        nh = int(w / target)
-        im = im.crop((0, (h - nh) // 3, w, (h - nh) // 3 + nh))
-    im = im.resize((800, 500), Image.LANCZOS)
-    name = f"{item_id}.webp"
-    im.save(os.path.join(db.image_dir(), name), "WEBP", quality=78, method=4)
-    return name
+def _load_image(url):
+    _, _, data = get(url, max_bytes=MAX_IMAGE, accept="image/*")
+    im = Image.open(io.BytesIO(data))
+    im.draft("RGB", (1600, 1000))
+    return im.convert("RGB")
+
+
+def save_image(urls, item_id):
+    """Erstes brauchbare Bild laden, auf 800×500 zuschneiden, als WebP speichern. Gibt Dateinamen oder None."""
+    if isinstance(urls, str):
+        urls = [urls]
+    for url in urls:
+        try:
+            im = _load_image(url)
+        except Exception as e:  # kaputte oder fehlende Bilder sind kein Fehler der Quelle
+            log.info("Bild %s nicht übernommen: %s", url, e)
+            continue
+        w, h = im.size
+        if w < 360 or h < 200 or not 0.5 <= w / h <= 3.6:
+            continue  # zu klein (Vorschaubildchen) oder Banner/Leiste
+        target = 800 / 500
+        if w / h > target:
+            nw = int(h * target)
+            im = im.crop(((w - nw) // 2, 0, (w - nw) // 2 + nw, h))
+        else:
+            nh = int(w / target)
+            im = im.crop((0, (h - nh) // 3, w, (h - nh) // 3 + nh))
+        im = im.resize((800, 500), Image.LANCZOS)
+        name = f"{item_id}.webp"
+        im.save(os.path.join(db.image_dir(), name), "WEBP", quality=78, method=4)
+        return name
+    return None
 
 
 # ---------------------------------------------------------------- Prüflauf
@@ -324,16 +391,28 @@ def check_source(con, source):
              ts, 0 if unread else 1, None if unread else ts),
         )
         con.commit()
-        if cur.rowcount and e.get("image"):
-            name = save_image(e["image"], cur.lastrowid)
-            if name:
-                con.execute("UPDATE items SET image=? WHERE id=?", (name, cur.lastrowid))
-                con.commit()
+        if cur.rowcount:
+            name = save_image(e.get("images") or [], cur.lastrowid) if e.get("images") else None
+            con.execute("UPDATE items SET image=?, image_tries=1 WHERE id=?", (name, cur.lastrowid))
+            con.commit()
         new_count += 1 if (cur.rowcount and unread) else 0
 
+    backfill_images(con, source["id"])
     con.execute("UPDATE sources SET last_checked=?, last_error=NULL WHERE id=?", (db.now(), source["id"]))
     con.commit()
     return new_count
+
+
+def backfill_images(con, source_id, limit=15):
+    """Beiträge ohne Bild (z. B. vor einer Verbesserung der Bildsuche) noch einmal versuchen – höchstens dreimal."""
+    rows = con.execute(
+        "SELECT id, url FROM items WHERE source_id=? AND image IS NULL AND image_tries < 3 "
+        "ORDER BY id DESC LIMIT ?", (source_id, limit)).fetchall()
+    for r in rows:
+        e = enrich({"url": r["url"], "published": "x", "excerpt": "x"})
+        name = save_image(e.get("images") or [], r["id"]) if e.get("images") else None
+        con.execute("UPDATE items SET image=?, image_tries=image_tries+1 WHERE id=?", (name, r["id"]))
+        con.commit()
 
 
 def check_all(con):

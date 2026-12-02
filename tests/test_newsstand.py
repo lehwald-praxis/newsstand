@@ -14,7 +14,7 @@ BLOG = "https://beispiel-blog.de/blog/"
 BLOG_HTML = """
 <html><head><title>Blog</title></head><body>
 <nav><a href="/blog/">Blog</a> <a href="/impressum/">Impressum</a></nav>
-<article><h2><a href="/tipps/den-koerper-aus-dem-tiefschlaf-holen/">Den Körper aus dem Tiefschlaf holen</a></h2>
+<article><div class="entry-header post-header"><h2><a href="/tipps/den-koerper-aus-dem-tiefschlaf-holen/">Den Körper aus dem Tiefschlaf holen</a></h2></div>
   <time datetime="2026-11-18T08:00:00+01:00">18. November 2026</time></article>
 <article><h2><a href="/ernaehrung/kein-verstaendnis-fuer-biologie/">Kein Verständnis für Biologie</a></h2>
   <time datetime="2026-11-11">11. November 2026</time>
@@ -158,3 +158,66 @@ def test_login_sperre_nach_fehlversuchen(tmp_path, monkeypatch):
         c.post("/login", data={"password": "falsch"})
     r = c.post("/login", data={"password": "testpasswort123"})
     assert r.status_code == 401 and "Zu viele" in r.get_data(as_text=True)
+
+
+def test_wordpress_vorschaubild_wird_durch_original_ersetzt(monkeypatch, con):
+    page = b"""<html><head><meta property="og:image" content="https://gm.de/wp-content/uploads/2026/11/Bild-300x100.png"></head>
+    <body><article><img src="https://secure.gravatar.com/avatar/abc?s=80"><p>Text</p></article></body></html>"""
+
+    def fake_get(url, max_bytes=None, accept=None):
+        if url == "https://gm.de/a/beitrag/":
+            return url, "text/html", page
+        if url.endswith("Bild-300x100.png"):
+            return url, "image/jpeg", jpeg(300, 100)
+        if url.endswith("Bild.png"):
+            return url, "image/jpeg", jpeg(1200, 800)
+        raise fetcher.FetchError("nicht da")
+
+    monkeypatch.setattr(fetcher, "get", fake_get)
+    e = fetcher.enrich({"url": "https://gm.de/a/beitrag/"})
+    assert e["images"][0].endswith("/Bild.png")
+    assert not any("gravatar" in u for u in e["images"])
+    assert fetcher.save_image(e["images"], 7) == "7.webp"
+    # Nur das kleine Vorschaubild vorhanden → lieber kein Bild als ein verzerrtes
+    assert fetcher.save_image(["https://gm.de/wp-content/uploads/2026/11/Bild-300x100.png"], 8) is None
+
+
+def test_bereichsseite_nimmt_keine_beitraege_von_anderswo(monkeypatch):
+    src = "https://felber.example/aktuelles/corona-tagebuch/"
+    page = """<html><body>
+    <header><nav><a href="/aktuelles/news/">Alle Neuigkeiten aus dem Verein hier</a></nav></header>
+    <main>
+      <article><h2><a href="/2026/10/09/zum-hinweis-der-landesmedienanstalt/">Zum Hinweis der Landesmedienanstalt</a></h2></article>
+      <article><h2><a href="/2026/06/20/solidaritaet-der-corona-realitaet/">Solidarität? Der Corona-Realität ins Auge</a></h2></article>
+      <a href="/aktuelles/corona-tagebuch/page/2/">Weitere Einträge auf Seite zwei</a>
+    </main>
+    <div class="sidebar"><article><h3><a href="/2026/11/30/ganz-anderes-thema/">Ganz anderes Thema im Seitenrand</a></h3></article></div>
+    <footer><a href="/impressum/">Impressum der Website</a></footer>
+    </body></html>"""
+    rss = b"""<?xml version="1.0"?><rss version="2.0"><channel><title>X</title>
+    <item><title>Neuer Termin</title><link>https://felber.example/2026/12/01/termin-im-dezember/</link></item>
+    <item><title>Zum Hinweis der Landesmedienanstalt</title><link>https://felber.example/2026/10/09/zum-hinweis-der-landesmedienanstalt/</link>
+      <pubDate>Fri, 09 Oct 2026 08:00:00 +0000</pubDate><description>Kurzer Anriss aus dem Feed.</description></item>
+    </channel></rss>"""
+
+    def fake_get(url, max_bytes=None, accept=None):
+        if url == src:
+            return url, "text/html", page.encode()
+        if url == "https://felber.example/feed/":
+            return url, "application/rss+xml", rss
+        raise fetcher.FetchError("nicht da")
+
+    monkeypatch.setattr(fetcher, "get", fake_get)
+    entries = fetcher.discover(src)
+    assert [e["url"].split("/")[-2] for e in entries] == ["zum-hinweis-der-landesmedienanstalt", "solidaritaet-der-corona-realitaet"]
+    assert entries[0]["published"] == "2026-10-09" and entries[0]["excerpt"] == "Kurzer Anriss aus dem Feed."
+    assert entries[1]["published"] == "2026-06-20"  # Datum aus der Adresse
+
+
+def test_bilder_werden_nachgeholt(fake_web, con):
+    src = add_source(con)
+    con.execute("INSERT INTO items(source_id,url,title,found_at) VALUES(?,?,?,?)",
+                (src["id"], "https://beispiel-blog.de/tipps/alter-beitrag-ohne-bild/", "Alter Beitrag ohne Bild", db.now()))
+    con.commit()
+    fetcher.backfill_images(con, src["id"])
+    assert con.execute("SELECT image FROM items").fetchone()[0] is not None
