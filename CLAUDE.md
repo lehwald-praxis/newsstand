@@ -12,4 +12,6 @@ aber bewusst getrennt: eigene Container, eigenes Netzwerk `newsstand`, das nur d
 - Daten vom Netz sind nie Markup: im Frontend alles über `esc()`; CSP erlaubt nur eigene Skripte/Stile/Bilder.
 - Abrufe nur an öffentliche Adressen (`fetcher._check_host`), damit nichts Internes auf dem Server erreichbar ist.
 - Farben: Akzent Hand-in-Hand-Orange #EE7000, Kopfband #16130f.
+- Compose-Dienste heißen `newsstand-web`/`newsstand-worker` – nie `web`, `db`, `worker`: Caddy des Hubs teilt das Netzwerk
+  und löst Dienstnamen dort auf (am 02.12.2026 landete praxis.lehwald.de deshalb kurz beim Newsstand).
 - Schema-Änderungen an SQLite rückwärtsverträglich (`CREATE TABLE IF NOT EXISTS`, `ALTER TABLE … ADD COLUMN` mit Prüfung).

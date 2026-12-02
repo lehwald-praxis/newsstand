@@ -30,7 +30,7 @@ Alle Befehle im Ordner `~/newsstand`.
 | Was | Befehl |
 |---|---|
 | Läuft alles? | `docker compose ps` |
-| Was macht die Prüfung? | `docker compose logs --tail 50 worker` |
+| Was macht die Prüfung? | `docker compose logs --tail 50 newsstand-worker` |
 | Neu starten | `docker compose restart` |
 | Letzte Updates | `tail ~/.cache/newsstand-update.log` |
 | Passwort ändern | `nano .env` (Zeile `NEWS_PASSWORD='…'`), dann `docker compose up -d` |

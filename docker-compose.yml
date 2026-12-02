@@ -1,20 +1,20 @@
 # Newsstand: zwei Container
-#   web    – die Oberfläche (erreichbar über den Webserver des Praxis-Hubs)
-#   worker – prüft die Quellen regelmäßig und auf Knopfdruck
+#   newsstand-web    – die Oberfläche (erreichbar über den Webserver des Praxis-Hubs)
+#   newsstand-worker – prüft die Quellen regelmäßig und auf Knopfdruck
+# WICHTIG: Dienste NIE „web“, „db“, „worker“ o. ä. nennen. Der Webserver des Hubs hängt im
+# gemeinsamen Netzwerk und würde sonst unter „web“ den Newsstand statt des Hubs erreichen.
 # Das Netzwerk "newsstand" legt der Praxis-Hub an; nur sein Webserver (caddy)
 # hängt zusätzlich darin. Mit der Datenbank des Hubs hat der Newsstand keine Verbindung.
 # Starten:  docker compose up -d --build
 
 services:
-  web:
+  newsstand-web:
     build: .
     restart: unless-stopped
     env_file: .env
     volumes:
       - ./data:/data
-    networks:
-      newsstand:
-        aliases: [newsstand-web]
+    networks: [newsstand]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8000/healthz',timeout=5)"]
       interval: 60s
@@ -22,7 +22,7 @@ services:
       retries: 3
     mem_limit: 300m
 
-  worker:
+  newsstand-worker:
     build: .
     restart: unless-stopped
     env_file: .env
