@@ -21,7 +21,7 @@ app.config.update(
     SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "1") == "1",
 )
 PASSWORD = os.environ.get("NEWS_PASSWORD", "")
-OPEN_PATHS = {"/login", "/healthz", "/static/style.css"}
+OPEN_PATHS = {"/login", "/healthz", "/static/style.css", "/static/manifest.webmanifest", "/static/icon.svg"}
 _failed = defaultdict(deque)  # IP → Zeitpunkte fehlgeschlagener Anmeldungen
 
 
