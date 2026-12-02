@@ -21,7 +21,7 @@ const when = s => { const d = new Date(s); return isNaN(d) ? '' : ago(s) + ', ' 
 const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return u; } };
 const srcName = id => { const s = st.sources.find(x => x.id === id); return s ? (s.name || host(s.url)) : ''; };
 const hash = s => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
-const rubric = u => { try { const p = new URL(u).pathname.split('/').filter(Boolean); return p.length > 1 ? p[0] : ''; } catch (e) { return ''; } };
+const rubric = u => { try { const p = new URL(u).pathname.split('/').filter(Boolean); return p.length > 1 && !/^\d+$/.test(p[0]) ? p[0] : ''; } catch (e) { return ''; } };
 const nice = r => ({ernaehrung: 'Ernährung', praevention: 'Prävention', naehrstoffe: 'Nährstoffe', tipps: 'Tipps'}[r] || (r ? r.charAt(0).toUpperCase() + r.slice(1).replace(/-/g, ' ') : ''));
 const PAL = {tipps: ['#EE7000', '#7a2e00'], ernaehrung: ['#5f8f3e', '#1f3a17'], praevention: ['#1f7a86', '#0d2f3a'], naehrstoffe: ['#c9971c', '#5a3c06']};
 
@@ -47,7 +47,7 @@ function tile(it, seen) {
   const pic = img ? `<img src="${esc(img)}" alt="" loading="lazy">` : cover(it);
   return `<article class="tile${seen ? ' seen' : ''}">
     <a class="cov" href="${u}" target="_blank" rel="noopener noreferrer" data-open="${i}" tabindex="-1">${pic}${seen ? '' : '<span class="new">Neu</span>'}</a>
-    <div class="bd"><div class="kick">${esc(srcName(it.sourceId))}${it.published ? ' · ' + esc(fmtDate(it.published)) : ''}</div>
+    <div class="bd"><div class="kick">${seen ? '' : `<span class="src-name">${esc(srcName(it.sourceId))}</span>`}${it.published ? (seen ? '' : ' · ') + esc(fmtDate(it.published)) : ''}</div>
       <a class="t" href="${u}" target="_blank" rel="noopener noreferrer" data-open="${i}">${esc(it.title)}</a>
       ${it.excerpt && !seen ? `<p class="ex">${esc(it.excerpt)}</p>` : ''}
       <div class="meta">${seen ? 'gelesen ' + esc(ago(it.seenAt)) : '<b>entdeckt ' + esc(ago(it.foundAt)) + '</b>'}</div>
@@ -72,7 +72,13 @@ function render() {
     <ul>${bad.map(s => `<li>${esc(s.name || host(s.url))}: ${esc(s.lastError)}</li>`).join('')}</ul>
     <button class="link" data-opensrc="1">Quellen ansehen</button>` : '';
   $('archSum').textContent = `Gelesen (${st.readTotal})`;
-  $('archList').innerHTML = read.length ? read.map(i => tile(i, true)).join('') : '<p class="note">Noch nichts gelesen.</p>';
+  const groups = {};
+  read.forEach(i => (groups[i.sourceId] ??= []).push(i));
+  $('archList').innerHTML = read.length
+    ? Object.entries(groups).sort((a, b) => srcName(+a[0]).localeCompare(srcName(+b[0]), 'de')).map(([sid, list]) =>
+        `<section class="agroup"><h3><span class="src-name">${esc(srcName(+sid) || 'Entfernte Quelle')}</span> <small>${list.length}</small></h3>
+        <div class="grid small">${list.map(i => tile(i, true)).join('')}</div></section>`).join('')
+    : '<p class="note">Noch nichts gelesen.</p>';
   $('srcList').innerHTML = st.sources.length ? st.sources.map(s => `<div class="src"><div><strong>${esc(s.name || host(s.url))}</strong><div class="u">${esc(s.url)}</div>
     <div class="st ${s.lastError ? 'err' : ''}">${s.lastError ? 'Problem beim Abruf: ' + esc(s.lastError) : s.lastChecked ? 'abgerufen ' + esc(when(s.lastChecked)) : 'wartet auf ersten Abruf'}</div></div>
     <div><button class="link" data-del="${esc(s.id)}">${pendingDel === s.id ? 'Wirklich entfernen?' : 'Entfernen'}</button></div></div>`).join('') : '<p class="note">Noch keine Quellen – unten eine hinzufügen.</p>';

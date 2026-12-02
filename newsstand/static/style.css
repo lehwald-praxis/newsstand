@@ -19,7 +19,20 @@ h1 span{color:var(--acc)}
 main{padding:0 max(5vw,16px)}
 .lab{font:700 22px/1.2 var(--hf);margin:34px 0 16px;display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:clamp(14px,2vw,22px)}
-.archgrid{margin:14px 0}
+.archgrid{margin:6px 0 14px}
+.agroup{margin-top:22px}
+.agroup h3{font:700 17px/1.2 var(--hf);margin:0 0 10px;display:flex;align-items:baseline;gap:8px}
+.agroup h3 small{font:600 13px var(--bf);color:var(--mut)}
+.grid.small{grid-template-columns:repeat(auto-fill,minmax(min(100%,170px),1fr));gap:12px}
+.small .tile{border-radius:10px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.small .tile:hover{transform:none}
+.small .cov{aspect-ratio:16/8}
+.small .bd{padding:8px 10px 10px;gap:3px}
+.small .kick,.small .meta{font-size:12px}
+.small .bd a.t{font-size:14px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.small .act{padding-top:2px}
+.small .act button{min-height:36px;font-size:14px}
+.small .cov text{display:none}
 .tile{background:var(--card);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;
   box-shadow:0 1px 2px rgba(0,0,0,.06),0 8px 24px -12px rgba(0,0,0,.18);transition:transform .2s,box-shadow .2s,opacity .25s}
 .tile:hover{transform:translateY(-3px);box-shadow:0 2px 4px rgba(0,0,0,.08),0 16px 32px -14px rgba(0,0,0,.28)}
@@ -30,6 +43,7 @@ main{padding:0 max(5vw,16px)}
 .new{position:absolute;top:12px;left:12px;background:var(--acc);color:#fff;font:700 13px/1 var(--hf);padding:6px 9px;border-radius:6px}
 .bd{padding:14px 16px 16px;display:flex;flex-direction:column;gap:6px;flex:1}
 .kick{font-size:13px;color:var(--mut)}
+.src-name{color:var(--accink);font-weight:700}
 .bd a.t{font:700 19px/1.25 var(--hf);color:var(--ink);text-decoration:none;text-wrap:balance}
 .bd a.t:hover{text-decoration:underline;text-decoration-color:var(--acc);text-underline-offset:3px}
 .ex{font-size:15px;color:var(--mut);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;margin:0}
