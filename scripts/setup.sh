@@ -29,7 +29,7 @@ fi
 
 mkdir -p data
 echo "Bauen und starten (dauert beim ersten Mal 1–2 Minuten) ..."
-docker compose up -d --build
+git log -1 --format="%h vom %cd" --date=format:"%d.%m.%Y %H:%M" > newsstand/VERSION; docker compose up -d --build
 
 mkdir -p "$HOME/.cache"
 line="*/5 * * * * $DIR/scripts/auto-update.sh >> $HOME/.cache/newsstand-update.log 2>&1"

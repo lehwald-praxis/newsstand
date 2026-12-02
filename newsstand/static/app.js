@@ -66,6 +66,11 @@ function render() {
       ? `<div class="lab"><span>Neu für dich</span>${unread.length > 1 ? '<button class="link" data-allseen="1">Alle gelesen</button>' : ''}</div><div class="grid">${unread.map(i => tile(i, false)).join('')}</div>`
       : `<div class="lab">Neu für dich</div><div class="empty"><strong>Alles gelesen.</strong>${st.sources.length} ${st.sources.length === 1 ? 'Quelle wird' : 'Quellen werden'} beobachtet.</div>`;
   }
+  const bad = st.sources.filter(s => s.lastError);
+  $('warn').hidden = !bad.length;
+  $('warn').innerHTML = bad.length ? `<strong>${bad.length === 1 ? 'Eine Quelle hat ein Problem' : bad.length + ' Quellen haben ein Problem'}</strong>
+    <ul>${bad.map(s => `<li>${esc(s.name || host(s.url))}: ${esc(s.lastError)}</li>`).join('')}</ul>
+    <button class="link" data-opensrc="1">Quellen ansehen</button>` : '';
   $('archSum').textContent = `Gelesen (${st.readTotal})`;
   $('archList').innerHTML = read.length ? read.map(i => tile(i, true)).join('') : '<p class="note">Noch nichts gelesen.</p>';
   $('srcList').innerHTML = st.sources.length ? st.sources.map(s => `<div class="src"><div><strong>${esc(s.name || host(s.url))}</strong><div class="u">${esc(s.url)}</div>
@@ -95,8 +100,9 @@ async function setSeen(id, seen) {
 }
 
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-seen],[data-unread],[data-allseen],[data-open],[data-del]');
+  const t = e.target.closest('[data-seen],[data-unread],[data-allseen],[data-open],[data-del],[data-opensrc]');
   if (!t) return;
+  if (t.dataset.opensrc) { $('srcBox').open = true; $('srcBox').scrollIntoView({behavior: 'smooth'}); return; }
   if (t.dataset.open) { setSeen(t.dataset.open, true); return; }
   if (t.dataset.seen) { const row = t.closest('.tile'); row && row.classList.add('out'); setTimeout(() => setSeen(t.dataset.seen, true), 200); return; }
   if (t.dataset.unread) { setSeen(t.dataset.unread, false); return; }

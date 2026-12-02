@@ -73,6 +73,10 @@ def get(url, max_bytes=MAX_PAGE, accept=None):
             continue
         if r.status_code >= 400:
             r.close()
+            if r.status_code in (404, 410):
+                raise FetchError("Seite nicht mehr gefunden – vielleicht umgezogen oder gelöscht")
+            if r.status_code in (401, 403):
+                raise FetchError(f"Seite verweigert den Abruf (Fehler {r.status_code})")
             raise FetchError(f"Server antwortet mit Fehler {r.status_code}")
         data = b""
         for chunk in r.iter_content(65536):

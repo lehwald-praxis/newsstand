@@ -98,9 +98,17 @@ def logout():
     return jsonify(ok=True)
 
 
+def _version():
+    try:
+        with open(os.path.join(os.path.dirname(__file__), "VERSION")) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
 @app.route("/")
 def index():
-    return render_template("index.html")
+    return render_template("index.html", version=_version())
 
 
 @app.route("/img/<path:name>")

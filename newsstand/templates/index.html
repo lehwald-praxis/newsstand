@@ -18,6 +18,7 @@
   </div>
 </div></header>
 <main><div class="in">
+  <div id="warn" class="warn" role="status" hidden></div>
   <div id="news"><div class="lab">Lade Beiträge …</div></div>
   <details id="arch"><summary id="archSum">Gelesen</summary><div class="grid archgrid" id="archList"></div></details>
   <details id="srcBox"><summary>Quellen verwalten</summary>
@@ -30,7 +31,8 @@
     <div class="msg" id="formMsg" role="status"></div>
     <p class="note">Geprüft wird automatisch alle paar Stunden und sofort nach dem Hinzufügen. Beim ersten Abruf einer Quelle erscheinen die neuesten Beiträge als neu, ältere landen direkt im Archiv.</p>
   </details>
-  <p class="foot"><button class="link" id="logout" type="button">Abmelden</button></p>
+  <p class="foot"><button class="link" id="logout" type="button">Abmelden</button>
+    {% if version %}<br><span class="note">Version {{ version }}</span>{% endif %}</p>
 </div></main>
 <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
